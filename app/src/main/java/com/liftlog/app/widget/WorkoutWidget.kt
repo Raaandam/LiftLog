@@ -74,7 +74,7 @@ class WorkoutWidget : AppWidgetProvider() {
     companion object {
         const val CHANGED="com.liftlog.app.WORKOUT_CHANGED"
         private const val ACTION="com.liftlog.app.LOG_SET"
-        private val BUTTONS = listOf(R.id.widget_prev,R.id.widget_next,R.id.weight_minus,R.id.weight_plus,R.id.reps_minus,
+        private val BUTTONS = listOf(R.id.widget_prev,R.id.widget_next,R.id.weight_minus,R.id.widget_unit,R.id.weight_plus,R.id.reps_minus,
             R.id.reps_plus,R.id.widget_option1,R.id.widget_option2,R.id.widget_option3,R.id.widget_undo,R.id.widget_add,
             R.id.widget_remove,R.id.widget_finish)
         private val OPTIONS = listOf(R.id.widget_option1,R.id.widget_option2,R.id.widget_option3)
@@ -147,6 +147,7 @@ class WorkoutWidget : AppWidgetProvider() {
                 return views
             }
             val sets = rows.filter { it.move==move }
+            val unit = journal.exerciseUnit(move)
             if(moves.size>1) {
                 button(R.id.widget_prev,null,send(c,"do/prev/${workout.id}"))
                 button(R.id.widget_next,null,send(c,"do/next/${workout.id}"))
@@ -161,17 +162,22 @@ class WorkoutWidget : AppWidgetProvider() {
             val logged = sets.filter { it.done }
             views.setTextColor(R.id.widget_logged,if(logged.isEmpty()) Palette.muted else Palette.good)
             views.setTextViewText(R.id.widget_logged,if(logged.isEmpty()) "Logged sets appear here"
-                else loggedList(logged,journal.unit,lines(c,set==null)))
+                else loggedList(logged,unit,lines(c,set==null)))
             if(set==null) {
                 views.setTextViewText(R.id.widget_previous,"All ${plural(sets.size,"set")} logged")
                 if(rows.any { !it.done }) primary("Next exercise ›",send(c,"do/next/${workout.id}"))
                 else primary(if(armed=="finish:${workout.id}") "Tap again to finish" else "Finish workout",send(c,"do/finish/${workout.id}"))
                 return views
             }
-            val last = set.previousKg?.let { "  ·  Last ${journal.unit.display(it)} × ${set.previousReps}" }.orEmpty()
-            views.setTextViewText(R.id.widget_previous,"Set ${set.number} of ${sets.size}$last")
+            val detail = if(set.includeBody) {
+                journal.latestBodyWeight()?.let { "  ·  +${unit.display(it)} ${unit.label} body weight" }
+                    ?: "  ·  No body weight recorded"
+            } else set.previousKg?.let { "  ·  Last ${unit.display(it)} × ${set.previousReps}" }.orEmpty()
+            views.setTextViewText(R.id.widget_previous,"Set ${set.number} of ${sets.size}$detail")
             views.setViewVisibility(R.id.widget_controls,View.VISIBLE)
-            views.setTextViewText(R.id.widget_weight,journal.unit.display(set.kg)+" "+journal.unit.label)
+            views.setTextViewText(R.id.widget_weight,unit.display(set.inputKg))
+            button(R.id.widget_unit,unit.label,send(c,"set/${workout.id}/${set.id}/${unit.other().label}"))
+            views.setContentDescription(R.id.widget_unit,"Weight unit ${unit.label}. Tap to switch.")
             views.setTextViewText(R.id.widget_reps,"${set.reps} reps")
             listOf(R.id.weight_minus to "lighter", R.id.weight_plus to "heavier", R.id.reps_minus to "less", R.id.reps_plus to "more")
                 .forEach { (view,action) -> button(view,null,send(c,"set/${workout.id}/${set.id}/$action")) }

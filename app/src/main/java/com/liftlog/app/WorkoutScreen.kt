@@ -15,6 +15,7 @@ internal fun MainActivity.workoutScreen() {
     val session = journal.active() ?: run { screen = "Train"; trainScreen(); return }
     val all = journal.rows(session.id)
     val mode = journal.unit
+    val latestBody = if(all.any { it.includeBody }) journal.latestBodyWeight() else null
     heading(session.name)
     val done = all.filter { it.done }
     cue("${done.size} of ${all.size} sets  ·  Volume ${mode.total(done.sumOf { it.kg*it.reps })} ${mode.label}")
@@ -23,6 +24,7 @@ internal fun MainActivity.workoutScreen() {
     val weights = mutableMapOf<Long,EditText>()
     val inputs = mutableMapOf<Long,List<EditText>>()
     all.groupBy { it.move }.forEach { (move,sets) ->
+        val inputUnit = journal.exerciseUnit(move)
         val c = body.card()
         val name = c.row()
         name.text(sets.first().name,17,Palette.ink,true).fill()
@@ -45,20 +47,33 @@ internal fun MainActivity.workoutScreen() {
 
         val last = sets.filter { it.previousKg!=null }
         c.text(if(last.isEmpty()) "First time" else "Last  " + last.joinToString("  ·  ") {
-            mode.display(it.previousKg!!)+" × "+it.previousReps
+            inputUnit.display(it.previousKg!!)+" × "+it.previousReps
         },12,Palette.muted)
+        if(sets.first().includeBody && sets.any { !it.done }) {
+            if(latestBody!=null) c.text("Additional weight + ${inputUnit.display(latestBody)} ${inputUnit.label} body weight",12,Palette.muted)
+            else {
+                c.text("No body weight recorded. Only additional weight will count.",12,Palette.muted)
+                c.button("Log body weight",Style.QUIET) { logBodyWeight() }
+            }
+        }
 
         val header = c.row(6)
         fun head(value: String, weight: Float) = header.text(value,11,Palette.muted).apply { gravity = Gravity.CENTER }.fill(weight)
         header.text("SET",11,Palette.muted).width = dp(28)
-        head(mode.label.uppercase(),1.15f); head("REPS",1f)
+        header.button(inputUnit.label.uppercase(),Style.QUIET) {
+            journal.setExerciseUnit(move,inputUnit.other()); changed()
+        }.apply {
+            contentDescription = "Weight unit for ${sets.first().name}, ${inputUnit.label}. Tap to switch."
+            setPadding(0,0,0,0)
+        }.fill(1.15f)
+        head("REPS",1f)
         header.text("",11).width = dp(48)
 
         sets.forEachIndexed { index,set ->
             val number = index+1
             val line = c.row(6)
             line.text(number.toString(),14,Palette.muted).width = dp(28)
-            if(set.done) lockedSet(line,set,number) else {
+            if(set.done) lockedSet(line,set,number,inputUnit) else {
                 var followers = listOf<Long>()
                 fun store(kg: Double) {
                     journal.setWeight(set.id,kg,followers)
@@ -67,14 +82,14 @@ internal fun MainActivity.workoutScreen() {
                     Widgets.logging(this)
                 }
                 val weight = line.stepper("weight for set $number",DECIMAL,
-                    { mode.display(journal.row(set.id)?.kg ?: set.kg) },
+                    { inputUnit.display(journal.row(set.id)?.inputKg ?: set.inputKg) },
                     { step ->
                         followers = journal.followers(set.id)
-                        val kg = journal.row(set.id)?.kg ?: set.kg
-                        store((kg+step*journal.weightStep(mode)/mode.factor).coerceIn(0.0,MAX_KG))
+                        val kg = journal.row(set.id)?.inputKg ?: set.inputKg
+                        store((kg+step*journal.weightStep(inputUnit)/inputUnit.factor).coerceIn(0.0,MAX_KG))
                     },
                     { text ->
-                        val kg = parseNumber(text)?.let { it/mode.factor }?.takeIf { it in 0.0..MAX_KG }
+                        val kg = parseNumber(text)?.let { it/inputUnit.factor }?.takeIf { it in 0.0..MAX_KG }
                         if(kg!=null) store(kg)
                         kg!=null
                     },
@@ -115,12 +130,12 @@ internal fun MainActivity.workoutScreen() {
     }
 }
 
-private fun MainActivity.lockedSet(line: LinearLayout, set: SetRow, number: Int) {
-    val mode = journal.unit
+private fun MainActivity.lockedSet(line: LinearLayout, set: SetRow, number: Int, mode: UnitMode) {
     val box = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = rounded(Palette.locked,10) }
     line.addView(box, LinearLayout.LayoutParams(0,dp(46),1f))
     fun value(text: String, weight: Float) = box.text(text,16,Palette.ink,true).apply { gravity = Gravity.CENTER }.fill(weight)
-    value(mode.display(set.kg)+" "+mode.label,1.15f)
+    val weight = mode.display(set.kg)+" "+mode.label
+    value(if(set.bodyKg==null) weight else "$weight total",1.15f)
     value(set.reps.toString()+" reps",1f)
     box.addView(TextView(this).apply {
         text = "✓"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(Palette.ground)

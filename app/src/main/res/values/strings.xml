@@ -4,4 +4,6 @@
     <string name="graph_description">A stack of LiftLog graphs with your chosen durations.</string>
     <string name="weight_description">Log a new body weight reading.</string>
     <string name="widget_picture_description">LiftLog chart</string>
+    <string name="include_body_weight">include Body weight</string>
+    <string name="include_body_weight_for">Include body weight for %1$s</string>
 </resources>

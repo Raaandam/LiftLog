@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.*
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.*
@@ -17,7 +18,7 @@ import java.time.format.FormatStyle
 import java.util.Date
 
 /** One routine exercise while it is being edited. */
-class DraftItem(val move: Long, val reps: MutableList<Int>)
+class DraftItem(val move: Long, val reps: MutableList<Int>, var includeBody: Boolean)
 
 /** Holds navigation and editing state. Each screen is drawn by an extension in its own file. */
 class MainActivity : Activity() {
@@ -38,6 +39,7 @@ class MainActivity : Activity() {
     /** The screen the window was last built for. */
     private var shown: String? = null
     internal var routineId: Long? = null
+    internal var routineDraftId: Long? = null
     internal var draftName = ""
     internal val draft = mutableListOf<DraftItem>()
     internal var cycleId: Long? = null
@@ -47,6 +49,11 @@ class MainActivity : Activity() {
     internal val cycleDays = mutableListOf<MutableList<Long>>()
     internal var historyId = 0L
     internal var graph = GraphSpec(Kind.BODY)
+    internal var planFile: Uri? = null
+    internal var planPreview: SharedPlan? = null
+    internal var importedStart: Long? = null
+    internal var planReadFailed = false
+    internal var planReadRequest = 0
     private val changes = object: BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) { if(screen in LIVE) draw(true) }
     }
@@ -57,11 +64,10 @@ class MainActivity : Activity() {
         super.onCreate(state)
         screen = state?.getString("screen") ?: if(journal.active()!=null) "Workout" else "Train"
         state?.let { saved ->
-            routineId = saved.getLong("routine",-1).takeIf { it>=0 }
-            draftName = saved.getString("name").orEmpty()
-            saved.getStringArray("draft")?.forEach { line ->
-                val (move,reps) = line.split(':')
-                draft.add(DraftItem(move.toLong(), reps.split(',').map { it.toInt() }.toMutableList()))
+            if(screen=="Routine") {
+                val id = saved.getLong("routine",-1)
+                val cached = saved.getLong("routineDraft",-1).takeIf { it>=0 }?.let(journal::routineDraft)
+                loadRoutine(cached,if(id<0) null else journal.routines().firstOrNull { it.id==id })
             }
             cycleId = saved.getLong("cycle",-1).takeIf { it>=0 }
             cycleName = saved.getString("cycleName").orEmpty()
@@ -69,17 +75,24 @@ class MainActivity : Activity() {
             saved.getStringArray("days")?.forEach { day -> cycleDays.add(day.split(',').mapNotNull { it.toLongOrNull() }.toMutableList()) }
             historyId = saved.getLong("detail")
             saved.getString("graph")?.let { GraphSpec.decode(it) }?.let { graph = it }
+            planFile = saved.getString("planFile")?.let(Uri::parse)
+            importedStart = saved.getLong("importedStart",Long.MIN_VALUE).takeIf { it!=Long.MIN_VALUE }
+            planReadFailed = saved.getBoolean("planReadFailed")
         }
         draw()
         if(state==null) handle(intent)
+        else if(screen=="Import" && !planReadFailed) planFile?.let { readPlanFile(it) }
     }
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
-        out.putString("screen",screen); out.putLong("routine",routineId ?: -1); out.putString("name",draftName)
-        out.putStringArray("draft",draft.map { it.move.toString()+":"+it.reps.joinToString(",") }.toTypedArray())
+        out.putString("screen",screen); out.putLong("routine",routineId ?: -1)
+        out.putLong("routineDraft",routineDraftId ?: -1)
         out.putLong("cycle",cycleId ?: -1); out.putString("cycleName",cycleName); out.putLong("cycleStart",cycleStart)
         out.putStringArray("days",cycleDays.map { it.joinToString(",") }.toTypedArray())
         out.putLong("detail",historyId); out.putString("graph",graph.encode())
+        out.putString("planFile",planFile?.toString())
+        importedStart?.let { out.putLong("importedStart",it) }
+        out.putBoolean("planReadFailed",planReadFailed)
     }
     override fun onStart() {
         super.onStart()
@@ -92,10 +105,25 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         if(!handle(intent)) go(if(journal.active()!=null) "Workout" else "Train")
     }
-    /** Opens the place a widget asked for. */
+    @Deprecated("Platform document picker result")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==OPEN_PLAN_FILE && resultCode==RESULT_OK) openPlanFile(data?.data)
+    }
+
+    /** Opens an incoming plan or the place a widget asked for. */
     private fun handle(intent: Intent): Boolean {
         val session = journal.active()
         when(intent.action) {
+            Intent.ACTION_VIEW -> openPlanFile(intent.data)
+            Intent.ACTION_SEND -> {
+                val stream = runCatching {
+                    if(Build.VERSION.SDK_INT>=33) intent.getParcelableExtra(Intent.EXTRA_STREAM,Uri::class.java)
+                    else @Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                }.getOrNull()
+                openPlanFile(stream ?: intent.clipData?.takeIf { it.itemCount>0 }?.getItemAt(0)?.uri)
+            }
             OPEN_WORKOUT -> go(if(session!=null) "Workout" else "Train")
             ADD_EXERCISE -> {
                 go(if(session!=null) "Workout" else "Train")
@@ -139,7 +167,7 @@ class MainActivity : Activity() {
         fill()
         shown = screen
         val nav = root.row().apply { setPadding(dp(8),dp(4),dp(2),dp(4)) }
-        val current = when(screen) { "Detail" -> "History"; "Graph","Body" -> "Progress"; "Workout","Routine","Cycle" -> "Train"; else -> screen }
+        val current = when(screen) { "Detail" -> "History"; "Graph","Body" -> "Progress"; "Workout","Routine","Cycle","Import" -> "Train"; else -> screen }
         listOf("Train","Progress","History","Library").forEach { tab ->
             nav.button(tab,if(tab==current) Style.SOFT else Style.QUIET) { go(tab) }.apply {
                 if(tab!=current) setTextColor(Palette.muted)
@@ -155,6 +183,7 @@ class MainActivity : Activity() {
             "Detail" -> detailScreen()
             "Routine" -> routineScreen()
             "Cycle" -> cycleScreen()
+            "Import" -> importScreen()
             "Progress" -> progressScreen()
             "Graph" -> graphScreen()
             "Body" -> bodyScreen()

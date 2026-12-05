@@ -33,15 +33,35 @@ internal fun MainActivity.detailScreen() {
     val groups = rows.groupBy { it.move }
     groups.values.forEach { sets ->
         val c = body.card()
-        c.text(sets.first().name,17,Palette.ink,true)
+        val move = sets.first()
+        c.text(move.name,17,Palette.ink,true)
         c.text("Volume ${mode.total(sets.sumOf { it.kg*it.reps })} ${mode.label}",13,Palette.muted)
-        sets.forEachIndexed { i,set -> c.text("Set ${i+1}     ${mode.display(set.kg)} ${mode.label} × ${set.reps}") }
+        sets.forEachIndexed { i,set ->
+            c.text("Set ${i+1}     ${mode.display(set.kg)} ${mode.label} × ${set.reps}")
+            set.bodyKg?.let { c.text("${mode.display(set.inputKg)} + ${mode.display(it)} ${mode.label} body weight",12,Palette.muted) }
+        }
+        c.button("Delete exercise",Style.QUIET) {
+            val message = if(groups.size==1) "${move.name} is the last exercise. Deleting it will delete the workout."
+                else "Delete ${move.name} and its logged sets from this workout?"
+            confirm("Delete exercise?",message) {
+                journal.deleteLoggedExercise(s.id,move.move)
+                Widgets.refresh(this)
+                if(journal.rows(s.id).isEmpty()) go("History") else draw(true)
+            }
+        }
     }
     if(journal.active()==null) body.button("Repeat workout",Style.PRIMARY) {
         // Repeating a routine's workout starts that routine, so it still counts toward it.
         val routine = s.routine?.takeIf { id -> journal.routines().any { it.id==id } }
         if(routine!=null) journal.startRoutine(routine) else journal.start(s.name,groups.keys.toList())
         Widgets.refresh(this); go("Workout")
+    }
+    body.button("Delete workout",Style.QUIET) {
+        confirm("Delete workout?","Delete ${s.name} and all its logged sets from history?") {
+            journal.deleteWorkout(s.id)
+            Widgets.refresh(this)
+            go("History")
+        }
     }
 }
 

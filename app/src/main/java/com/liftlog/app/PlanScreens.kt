@@ -1,6 +1,10 @@
 package com.liftlog.app
 
 import android.app.AlertDialog
+import android.content.res.ColorStateList
+import android.view.View
+import android.widget.CheckBox
+import android.widget.LinearLayout
 import com.liftlog.app.widget.Widgets
 
 /** Home: what to train today, then the user's routines and cycles. */
@@ -23,15 +27,42 @@ internal fun MainActivity.trainScreen() {
     }
 
     section("Routines","+ New") { editRoutine(null) }
-    if(routines.isEmpty()) cue("A routine is one workout: its exercises, sets and reps.")
+    val drafts = journal.routineDrafts()
+    if(routines.isEmpty() && drafts.isEmpty()) cue("A routine is one workout: its exercises, sets and reps.")
+    drafts.forEach { cached ->
+        val name = cached.name.ifBlank { "Untitled routine" }
+        val card = body.card().apply {
+            contentDescription = "Continue $name, not saved yet"
+            setOnClickListener { editRoutine(null,cached) }
+        }
+        card.text("not saved yet",13,Palette.accent,true)
+        card.text(name,18,Palette.ink,true)
+        val actions = card.row(8)
+        actions.button("Discard",Style.QUIET) { discardDraft(cached.id) }.fill()
+        actions.button("Save",Style.PRIMARY) {
+            if(cached.name.isBlank() || cached.items.isEmpty()) {
+                editRoutine(null,cached)
+                toast(if(cached.name.isBlank()) "Enter a routine name" else "Add an exercise first")
+            } else saveDraft(cached.id)
+        }.fill()
+    }
+    val activeRoutines = cycle?.days.orEmpty().flatten().toSet()
     routines.forEach { routine ->
-        val c = body.card()
-        c.text(routine.name,18,Palette.ink,true)
+        val inActiveCycle = routine.id in activeRoutines
+        val c = body.card().apply {
+            contentDescription = "Edit ${routine.name}" + if(inActiveCycle) ", in active cycle" else ""
+            setOnClickListener { editRoutine(routine) }
+        }
+        val title = c.row()
+        title.text(routine.name,18,Palette.ink,true).fill()
+        if(inActiveCycle) title.text("In active cycle",12,Palette.accent,true)
         c.text(journal.plan(routine.id).joinToString("\n") { moveName(it.move)+"  "+scheme(it.reps) },13,Palette.muted)
         val actions = c.row(8)
         if(active==null) actions.button("Start") { startRoutine(routine.id) }
-        actions.button("Edit",Style.QUIET) { editRoutine(routine) }
+        actions.button("Share",Style.QUIET) { sharePlan(journal.sharedPlan(listOf(routine.id))) }
     }
+    if(routines.size>1) body.button("Share multiple routines",Style.QUIET) { shareRoutines(routines) }
+    body.button("Import shared plan",Style.QUIET) { pickPlanFile() }
 
     section("Cycles","+ New") {
         if(routines.isEmpty()) toast("Create a routine first") else editCycle(null)
@@ -45,6 +76,9 @@ internal fun MainActivity.trainScreen() {
         val actions = c.row(8)
         if(!item.active) actions.button("Use") { journal.useCycle(item.id); changed() }
         actions.button("Edit",Style.QUIET) { editCycle(item) }
+        if(item.days.any { it.isNotEmpty() }) actions.button("Share",Style.QUIET) {
+            sharePlan(journal.sharedPlan(item.days.flatten().distinct(),item))
+        }
     }
 }
 
@@ -81,50 +115,129 @@ private fun MainActivity.todayCard(cycle: Cycle, names: Map<Long,String>) {
 }
 
 /** "3 × 10" when every set matches, otherwise the reps of each set. */
-private fun scheme(reps: List<Int>) = if(reps.distinct().size==1) "${reps.size} × ${reps.first()}" else reps.joinToString(" / ")
+internal fun scheme(reps: List<Int>) = if(reps.distinct().size==1) "${reps.size} × ${reps.first()}" else reps.joinToString(" / ")
 
 private fun MainActivity.startRoutine(id: Long) { journal.startRoutine(id); Widgets.refresh(this); go("Workout") }
 
-private fun MainActivity.editRoutine(routine: Entry?) {
-    routineId = routine?.id; draftName = routine?.name.orEmpty(); draft.clear()
-    routine?.let { r -> journal.plan(r.id).forEach { draft.add(DraftItem(it.move, it.reps.toMutableList())) } }
+private fun MainActivity.editRoutine(routine: Entry?, cached: RoutineDraft? = null) {
+    loadRoutine(cached ?: routine?.let { r -> journal.routineDrafts().firstOrNull { it.routine==r.id } },routine)
     go("Routine")
+}
+
+internal fun MainActivity.loadRoutine(cached: RoutineDraft?, routine: Entry?) {
+    routineId = cached?.routine ?: routine?.id
+    routineDraftId = cached?.id
+    draftName = cached?.name ?: routine?.name.orEmpty()
+    draft.clear()
+    val items = cached?.items ?: routine?.let { journal.plan(it.id) }.orEmpty()
+    items.forEach { draft.add(DraftItem(it.move,it.reps.toMutableList(),it.includeBody)) }
+}
+
+private fun MainActivity.cacheDraft() {
+    routineDraftId = journal.cacheRoutineDraft(routineDraftId,routineId,draftName,
+        draft.map { PlanItem(it.move,it.reps.toList(),it.includeBody) })
+}
+
+private fun MainActivity.saveDraft(id: Long) {
+    if(journal.saveRoutineDraft(id)!=null) Widgets.refresh(this)
+    routineDraftId = null
+    go("Train")
+}
+
+private fun MainActivity.discardDraft(id: Long) {
+    confirm("Discard routine draft?","The unsaved changes will be deleted.") {
+        journal.discardRoutineDraft(id)
+        routineDraftId = null
+        go("Train")
+    }
 }
 
 internal fun MainActivity.routineScreen() {
     heading(if(routineId==null) "New routine" else "Edit routine")
-    val name = field(draftName,"Routine name"); body.addView(name); name.watch { draftName = it }
+    val name = field(draftName,"Routine name")
+    val notice = body.text("not saved yet",14,Palette.muted).apply {
+        visibility = if(routineDraftId!=null || routineId==null) View.VISIBLE else View.GONE
+        setPadding(0,0,0,dp(6))
+    }
+    fun save() {
+        if(draftName.isBlank()) name.error = "Enter a name"
+        else if(draft.isEmpty()) toast("Add an exercise first")
+        else routineDraftId?.let { saveDraft(it) } ?: go("Train")
+    }
+    val actions = body.row()
+    val discard = actions.button("Discard",Style.QUIET) { routineDraftId?.let { discardDraft(it) } }.fill().apply {
+        isEnabled = routineDraftId!=null
+        setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),
+            intArrayOf(Palette.muted,Palette.accent)))
+    }
+    actions.button("Save",Style.PRIMARY,::save).fill()
+    fun cache() {
+        cacheDraft()
+        notice.visibility = View.VISIBLE
+        discard.isEnabled = true
+    }
+    body.addView(name)
+    name.watch {
+        if(draftName!=it) {
+            draftName = it
+            cache()
+        }
+    }
     draft.forEachIndexed { i,item ->
         val c = body.card()
         val title = c.row()
         title.text(moveName(item.move),17,Palette.ink,true).fill()
-        if(i>0) title.button("↑",Style.QUIET) { draft.add(i-1,draft.removeAt(i)); draw(true) }.contentDescription = "Move up"
-        title.button("✕",Style.QUIET) { draft.remove(item); draw(true) }.contentDescription = "Remove exercise"
+        if(i>0) title.button("↑",Style.QUIET) { draft.add(i-1,draft.removeAt(i)); cache(); draw(true) }.contentDescription = "Move up"
+        title.button("✕",Style.QUIET) { draft.remove(item); cache(); draw(true) }.contentDescription = "Remove exercise"
         val sets = c.row(4)
-        sets.text("Sets",14,Palette.muted).fill()
+        sets.text("Sets",14,Palette.muted)
         sets.stepper("sets",WHOLE,{ item.reps.size.toString() },{ step ->
             if(step>0 && item.reps.size<MAX_SETS) item.reps.add(item.reps.last())
-            if(step<0 && item.reps.size>1) item.reps.removeAt(item.reps.lastIndex)
+            else if(step<0 && item.reps.size>1) item.reps.removeAt(item.reps.lastIndex)
+            else return@stepper
+            cache()
             draw(true)
-        },{ false }).apply { isEnabled = false; setTextColor(Palette.ink) }.widen()
+        },{ false }).apply {
+            isEnabled = false
+            setTextColor(Palette.ink)
+            layoutParams = LinearLayout.LayoutParams(dp(28),-1)
+        }
+        sets.addView(CheckBox(this).apply {
+            setText(R.string.include_body_weight)
+            contentDescription = getString(R.string.include_body_weight_for,moveName(item.move))
+            setTextColor(Palette.ink)
+            isChecked = item.includeBody
+            setOnCheckedChangeListener { _,checked -> item.includeBody = checked; cache() }
+        },LinearLayout.LayoutParams(0,-2,1f))
         item.reps.indices.forEach { index ->
             val line = c.row(6)
             line.text("Set "+(index+1)+" reps",14,Palette.muted).fill()
-            line.counter("reps for set "+(index+1),1..MAX_REPS,{ item.reps[index] },{ item.reps[index] = it }).widen()
+            line.counter("reps for set "+(index+1),1..MAX_REPS,{ item.reps[index] },{
+                if(item.reps[index]!=it) {
+                    item.reps[index] = it
+                    cache()
+                }
+            }).widen()
         }
     }
     body.button("+ Add exercise") {
         pick(draft.map { it.move }.toSet()) {
-            draft.add(DraftItem(it, MutableList(journal.defaultSets) { journal.defaultReps })); draw(true)
+            val move = catalog.first { move -> move.id==it }
+            draft.add(DraftItem(it,MutableList(journal.defaultSets) { journal.defaultReps },move.bodyweight))
+            cache()
+            draw(true)
         }
     }
-    body.button("Save routine",Style.PRIMARY) {
-        if(draftName.isBlank()) name.error = "Enter a name"
-        else if(draft.isEmpty()) toast("Add an exercise first")
-        else if(draft.any { item -> item.reps.any { it !in 1..MAX_REPS } }) toast("Check the reps")
-        else {
-            journal.saveRoutine(routineId,draftName.trim(),draft.map { PlanItem(it.move,it.reps.toList()) })
-            Widgets.refresh(this); go("Train")
+    body.button("Save routine",Style.PRIMARY,::save)
+    journal.routines().firstOrNull { it.id==routineId }?.let { saved ->
+        body.button("Delete routine",Style.QUIET) {
+            val note = if(routineDraftId!=null) " Any unsaved edits will be discarded." else ""
+            confirm("Delete routine?","Delete ${saved.name} and remove it from cycles? Logged workouts stay in History."+note) {
+                journal.deleteRoutine(saved.id)
+                loadRoutine(null,null)
+                Widgets.refresh(this)
+                go("Train")
+            }
         }
     }
 }

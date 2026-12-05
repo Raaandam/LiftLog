@@ -48,7 +48,7 @@ internal fun MainActivity.progressScreen() {
         calendar.addView(CycleView(this,days,today) { index ->
             val day = days[index]
             val state = if(day.date<=today) Attendance.describe(day.state) else if(day.routines.isEmpty()) "Rest day" else "Coming up"
-            val planned = if(day.routines.isEmpty()) "" else "  ·  " + day.routines.joinToString(", ") { id -> (names[id] ?: "?") + if(id in day.done) " ✓" else "" }
+            val planned = if(day.routines.isEmpty()) "" else "  ·  " + day.routines.joinToString(", ") { id -> (names[id] ?: "Deleted routine") + if(id in day.done) " ✓" else "" }
             detail.text = "Day ${index+1}, "+date(day.date)+": "+state+planned
         }, LinearLayout.LayoutParams(-1,dp(76*((days.size+6)/7))))
         calendar.button("Add punctuality widget",Style.QUIET) { Widgets.pinPunctuality(this) }

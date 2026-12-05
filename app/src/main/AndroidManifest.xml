@@ -8,7 +8,19 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <intent-filter android:label="Open LiftLog plan">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/json"/>
+            </intent-filter>
+            <intent-filter android:label="Open LiftLog plan">
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/json"/>
+            </intent-filter>
         </activity>
+        <provider android:name=".PlanFileProvider" android:authorities="${applicationId}.plan-files"
+            android:exported="false" android:grantUriPermissions="true"/>
         <receiver android:name=".widget.WorkoutWidget" android:exported="false" android:label="LiftLog • Log workout">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/workout_widget_info"/>

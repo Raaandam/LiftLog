@@ -466,4 +466,282 @@ class WorkoutTest {
         assertEquals(UnitMode.LB,journal.unit)
         assertSame(before,content().filterIsInstance<android.widget.ScrollView>().single())
     }
+
+    private fun viewTree(view: View): List<View> = listOf(view) + if(view is android.view.ViewGroup)
+        (0 until view.childCount).flatMap { viewTree(view.getChildAt(it)) } else emptyList()
+
+    private fun screenViews(activity: MainActivity) = viewTree(activity.findViewById(android.R.id.content))
+
+    @Test fun routineDraftsSurviveRestartAndSaveFromTrain() {
+        val move = moves(1).single()
+        val existing = routine("Existing",move)
+        val changed = journal.cacheRoutineDraft(null,existing,"Renamed",listOf(PlanItem(move,listOf(7),true)))
+        val added = journal.cacheRoutineDraft(null,null,"New",listOf(PlanItem(move,listOf(5,3),true)))
+        journal.cacheRoutineDraft(null,null,"Incomplete",emptyList())
+        reset()
+        clock()
+        assertEquals(listOf("Existing"),journal.routines().map { it.name })
+        assertEquals(listOf("Incomplete","New","Renamed"),journal.routineDrafts().map { it.name })
+        assertEquals(PlanItem(move,listOf(5,3),true),journal.routineDraft(added)!!.items.single())
+        journal.discardRoutineDraft(changed)
+        assertEquals("Existing",journal.routines().single().name)
+
+        val activity = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        assertEquals(2,screenViews(activity).filterIsInstance<TextView>().count { it.text=="not saved yet" })
+        fun draftCard() = screenViews(activity).first { it.contentDescription=="Continue New, not saved yet" }
+        fun actions() = viewTree(draftCard()).filterIsInstance<android.widget.Button>()
+        assertEquals(listOf("Discard","Save"),actions().map { it.text.toString() })
+        assertTrue(draftCard().performClick())
+        assertEquals("Routine",activity.screen)
+        assertEquals(added,activity.routineDraftId)
+        assertEquals(listOf(5,3),activity.draft.single().reps)
+        activity.go("Train")
+        actions().single { it.text=="Save" }.performClick()
+        assertEquals(listOf("New","Existing"),journal.routines().map { it.name })
+        assertEquals(listOf("Incomplete"),journal.routineDrafts().map { it.name })
+    }
+
+    @Test fun mixedUnitsAndBodyWeightAreSharedByAppAndWidgetAndKeepHistoricalTotals() {
+        val move = journal.library().first { it.name=="Pushups" }.id
+        val routine = journal.saveRoutine(null,"Weighted pushups",listOf(PlanItem(move,listOf(5,8),true)))
+        journal.logBodyWeight(80.0,startOf(now))
+        val session = journal.startRoutine(routine)
+        val sets = journal.rows(session)
+        val activity = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        screenViews(activity).filterIsInstance<android.widget.Button>().first { it.text=="KG" }.performClick()
+        assertEquals(UnitMode.LB,journal.exerciseUnit(move))
+        val weight = screenViews(activity).filterIsInstance<android.widget.EditText>().first { it.contentDescription=="weight for set 1" }
+        assertTrue(weight.requestFocus())
+        weight.setText("22")
+        val extra = 22/UnitMode.LB.factor
+        val first = sets.first().id
+        val second = sets.last().id
+        tap("set/$session/$first/log")
+        assertEquals(80.0+extra,journal.row(first)!!.kg,0.000001)
+        assertEquals(extra,journal.row(second)!!.inputKg,0.000001)
+        journal.logBodyWeight(82.0,startOf(now+1))
+        tap("set/$session/$second/kg")
+        tap("set/$session/$second/heavier")
+        tap("set/$session/$second/log")
+        assertEquals(82.0+extra+2.5,journal.row(second)!!.kg,0.000001)
+        journal.finish(session)
+        journal.logBodyWeight(90.0,startOf(now+2))
+        val volume = (80.0+extra)*5+(82.0+extra+2.5)*8
+        assertEquals(volume,journal.samples(Kind.VOLUME,move).single().value,0.000001)
+        assertEquals(volume,journal.totals().getValue(session).volume,0.000001)
+        journal.unit = UnitMode.LB
+        val next = journal.startRoutine(routine)
+        assertEquals(UnitMode.KG,journal.exerciseUnit(move))
+        assertEquals(extra,journal.rows(next).first().inputKg,0.000001)
+    }
+
+    @Test fun removingHistoryUpdatesRecallVolumeAndAttendanceAndProtectsTheLiveWorkout() {
+        val (first,second) = moves(2)
+        val routine = routine("Two exercises",first,second)
+        val cycle = journal.saveCycle(null,"Cycle",now,listOf(listOf(routine)))
+        val completed = journal.startRoutine(routine)
+        logAndFinish(completed)
+        assertEquals(DayState.DONE,journal.todayRecord().state)
+        val live = journal.startRoutine(routine)
+        journal.deleteWorkout(live)
+        journal.deleteLoggedExercise(live,first)
+        assertEquals(2,journal.rows(live).size)
+
+        journal.deleteLoggedExercise(completed,first)
+        assertEquals(DayState.REDUCED,journal.todayRecord().state)
+        assertTrue(journal.samples(Kind.VOLUME,first).isEmpty())
+        assertEquals(500.0,journal.samples(Kind.CYCLE,cycle).single().value,0.0)
+        journal.deleteLoggedExercise(completed,second)
+        assertTrue(journal.history().isEmpty())
+        assertTrue(journal.samples(Kind.CYCLE,cycle).isEmpty())
+        assertEquals(DayState.PENDING,journal.todayRecord().state)
+        journal.discard(live)
+        val newWorkout = journal.startRoutine(routine)
+        assertTrue(newWorkout>live)
+        assertEquals(0.0,journal.rows(newWorkout).first().inputKg,0.0)
+    }
+
+    @Test fun sharedCycleAttachmentPreservesThePlanAndLeavesTheActiveCycleSelected() {
+        val id = journal.custom("My ring exercise")
+        val a = journal.saveRoutine(null,"Rings",listOf(PlanItem(id,listOf(8,5),true)))
+        val b = routine("Other",moves(1).single())
+        val cycle = journal.saveCycle(null,"My split",now,listOf(listOf(a,b),emptyList(),listOf(a)))
+        val content = journal.sharedPlan(listOf(a,b),journal.activeCycle())
+        val file = PlanFileProvider.publish(app,"My split",content.encode().toByteArray())
+        val loaded = app.contentResolver.openInputStream(file)!!.bufferedReader().use { SharedPlan.decode(it.readText()) }
+        assertEquals(content,loaded)
+        assertThrows(Exception::class.java) { SharedPlan.decode(content.encode().replace("[0,1]","[0,9]")) }
+        val activity = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        activity.sharePlan(content)
+        val chooser = org.robolectric.Shadows.shadowOf(activity).nextStartedActivity
+        assertEquals(Intent.ACTION_CHOOSER,chooser.action)
+        val send = chooser.getParcelableExtra(Intent.EXTRA_INTENT,Intent::class.java)!!
+        assertEquals(Intent.ACTION_SEND,send.action)
+        assertEquals(PlanFileProvider.MIME_TYPE,send.type)
+        assertTrue((send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0)
+        assertEquals("content",send.clipData!!.getItemAt(0).uri.scheme)
+        activity.planPreview = loaded
+        activity.go("Import")
+        assertTrue(screenViews(activity).filterIsInstance<TextView>().any { it.text=="Day 2  Rest" })
+        val add = screenViews(activity).filterIsInstance<android.widget.Button>().first { it.text=="Add cycle and routines" }
+        fun warningViews(): List<View> {
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+            assertTrue(dialog.isShowing)
+            return viewTree(dialog.findViewById(android.R.id.content))
+        }
+        add.performClick()
+        val text = warningViews().filterIsInstance<TextView>()
+        assertTrue(text.any { it.text=="Routines already saved" && it.currentTextColor==Palette.ink })
+        assertTrue(text.any { it.text=="Rings" } && text.any { it.text=="Other" })
+        text.filterIsInstance<android.widget.Button>().first { it.text=="Cancel" }.performClick()
+        assertEquals(2,journal.routines().size)
+        assertEquals(1,journal.cycles().size)
+        assertEquals("Import",activity.screen)
+
+        add.performClick()
+        val confirm = warningViews().filterIsInstance<android.widget.Button>().first { it.text=="Add anyway" }
+        assertEquals(Palette.ground,confirm.currentTextColor)
+        confirm.performClick()
+        val importedCycle = journal.cycles().first { it.id!=cycle }
+        val imported = importedCycle.days.first()
+        assertEquals(cycle,journal.activeCycle()!!.id)
+        assertEquals(listOf(imported,listOf(),listOf(imported.first())),importedCycle.days)
+        assertEquals(journal.plan(a),journal.plan(imported.first()))
+        val added = journal.importSharedPlan(content.copy(cycle=null),cycleDay=cycle to 1)
+        assertEquals(added,journal.activeCycle()!!.days[1])
+    }
+
+    @Test fun sharedRoutineMatchesRequireTheSameNameExerciseOrderRepsAndBodyWeightSetting() {
+        val (first,second) = moves(2)
+        val id = journal.saveRoutine(null,"My plan",listOf(PlanItem(first,listOf(8,5),true),PlanItem(second,listOf(10))))
+        val routine = journal.sharedPlan(listOf(id)).routines.single()
+        fun duplicates(candidate: SharedRoutine) = journal.duplicateRoutineNames(SharedPlan(listOf(candidate)))
+        val (a,b) = routine.exercises
+
+        assertEquals(listOf("My plan"),duplicates(routine))
+        assertTrue(duplicates(routine.copy(name="Different plan")).isEmpty())
+        assertTrue(duplicates(routine.copy(exercises=listOf(b,a))).isEmpty())
+        assertTrue(duplicates(routine.copy(exercises=listOf(a.copy(reps=listOf(8,6)),b))).isEmpty())
+        assertTrue(duplicates(routine.copy(exercises=listOf(a.copy(reps=listOf(8)),b))).isEmpty())
+        assertTrue(duplicates(routine.copy(exercises=listOf(a.copy(includeBody=false),b))).isEmpty())
+        assertEquals(listOf(id),journal.routines().map { it.id })
+    }
+
+    @Test fun migratingVersionThreePreservesHistoryCyclesLiveSetsAndSettings() {
+        val v3 = journal
+        v3.unit = UnitMode.LB
+        val path = app.getDatabasePath("journal.db").apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(path,null).use { db ->
+            createVersion1(db)
+            v3.onUpgrade(db,1,3)
+            db.execSQL("INSERT INTO cycle(id,name,active,length,start) VALUES(7,'Split',1,1,$now)")
+            db.execSQL("INSERT INTO cycle_item(cycle,day,slot,routine) VALUES(7,0,0,1)")
+            db.execSQL("INSERT INTO plan_day(date,cycle,round,routines) VALUES($now,7,$now,'1')")
+            db.execSQL("INSERT INTO body(id,at,kg) VALUES(1,10,78)")
+            db.execSQL("INSERT INTO session(id,name,started,routine,planned,day) VALUES(2,'Legs',3,1,'1',$now)")
+            db.execSQL("INSERT INTO sets(session,move,number,kg,reps,done) VALUES(2,1,1,110,5,1)")
+            db.version = 3
+        }
+        assertEquals(UnitMode.LB,v3.exerciseUnit(1))
+        assertEquals(7L,v3.activeCycle()!!.id)
+        assertEquals(78.0,v3.latestBodyWeight()!!,0.0)
+        assertEquals(100.0,v3.rows(v3.history().single().id).single().kg,0.0)
+        val live = v3.rows(v3.active()!!.id).single()
+        assertTrue(live.done)
+        assertFalse(live.includeBody)
+        assertEquals(110.0,live.kg,0.0)
+        assertTrue(v3.routineDrafts().isEmpty())
+    }
+
+    @Test fun deletingSavedRoutineRemovesItFromCyclesAndDraftsAndKeepsWorkouts() {
+        val move = moves(1).single()
+        val kept = routine("Keep",move)
+        val removed = routine("Delete me",move)
+        val scheduled = now
+        val activeCycle = journal.saveCycle(null,"Active",now,listOf(listOf(kept,removed),listOf(removed)))
+        val otherCycle = journal.saveCycle(null,"Other",now,listOf(listOf(removed,kept)))
+        val workout = journal.startRoutine(removed)
+        logAndFinish(workout)
+        now++
+        val running = journal.startRoutine(removed)
+        val draft = journal.cacheRoutineDraft(null,removed,"Unsaved edit",journal.plan(removed))
+
+        val activity = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        activity.go("Train")
+        screenViews(activity).first { it.contentDescription?.toString()?.startsWith("Edit Delete me")==true }.performClick()
+        val delete = activity.body.getChildAt(activity.body.childCount-1) as android.widget.Button
+        assertEquals("Delete routine",delete.text.toString())
+        fun confirmDelete(button: Int) {
+            delete.performClick()
+            org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(button).performClick()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        confirmDelete(android.app.AlertDialog.BUTTON_NEGATIVE)
+        assertTrue(journal.routines().any { it.id==removed })
+        confirmDelete(android.app.AlertDialog.BUTTON_POSITIVE)
+
+        assertEquals(listOf(kept),journal.routines().map { it.id })
+        assertTrue(journal.plan(removed).isEmpty())
+        assertNull(journal.routineDraft(draft))
+        assertEquals(activeCycle,journal.activeCycle()!!.id)
+        assertEquals(listOf(listOf(kept),emptyList<Long>()),journal.activeCycle()!!.days)
+        assertEquals(listOf(listOf(kept)),journal.cycles().first { it.id==otherCycle }.days)
+        assertEquals(DayState.REST,state(now))
+        assertEquals(listOf(kept,removed),journal.days(scheduled,scheduled).single().routines)
+        assertEquals(listOf(removed),journal.days(scheduled,scheduled).single().done)
+        assertEquals(workout,journal.history().single().id)
+        assertEquals(running,journal.active()!!.id)
+        assertEquals(500.0,journal.samples(Kind.ROUTINE,removed).single().value,0.0)
+        val replacement = routine("Replacement",move)
+        assertTrue(replacement>removed)
+        assertTrue(journal.samples(Kind.ROUTINE,replacement).isEmpty())
+    }
+
+    @Test fun tappingARoutineOpensItsEditorAndDiscardWaitsForAChange() {
+        routine("Sample",moves(1).single())
+        val activity = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        fun buttons() = screenViews(activity).filterIsInstance<android.widget.Button>()
+        fun edit() = screenViews(activity).first { it.contentDescription=="Edit Sample" }.performClick()
+        fun discard() = buttons().single { it.text=="Discard" }
+
+        assertTrue(buttons().none { it.text=="Edit" || it.text=="Delete" || it.text=="Delete routine" })
+        assertTrue(edit())
+        assertEquals("Routine",activity.screen)
+        assertFalse(discard().isEnabled)
+        assertEquals(Palette.muted,discard().currentTextColor)
+        screenViews(activity).filterIsInstance<android.widget.EditText>().first { it.hint=="Routine name" }.setText("Sample")
+        assertFalse(discard().isEnabled)
+        val bodyWeight = screenViews(activity).filterIsInstance<android.widget.CheckBox>().single()
+        assertEquals("include Body weight",bodyWeight.text.toString())
+        bodyWeight.performClick()
+        assertTrue(discard().isEnabled)
+        assertEquals(Palette.accent,discard().currentTextColor)
+        assertTrue(journal.routineDrafts().single().items.single().includeBody)
+
+        activity.go("Train")
+        assertTrue(edit())
+        assertTrue(discard().isEnabled)
+        discard().performClick()
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(journal.routineDrafts().isEmpty())
+        assertTrue(edit())
+        assertFalse(discard().isEnabled)
+    }
+
+    @Test fun upgradingVersionFourKeepsRoutineIdsFromBeingReusedAfterDeletion() {
+        val v4 = journal
+        val path = app.getDatabasePath("journal.db").apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(path,null).use { db ->
+            createVersion1(db)
+            v4.onUpgrade(db,1,4)
+            db.execSQL("INSERT INTO routine(id,name) VALUES(12,'Existing routine')")
+            db.version = 4
+        }
+        assertEquals(listOf(12L,1L),v4.routines().map { it.id })
+        v4.deleteRoutine(12)
+        val replacement = routine("New routine",1)
+        assertEquals(13L,replacement)
+        assertEquals(1L,v4.history().single().routine)
+    }
 }

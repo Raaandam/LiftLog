@@ -1,214 +1,141 @@
 # LiftLog
 
-LiftLog is an offline workout journal for Android. It records what you actually lifted, plans your training as a repeating cycle, and shows whether your volume, weights and body weight are moving the way you want.
+LiftLog is an offline workout journal for Android 8.0 and later. Build routines, organize them into repeating training cycles, and track sets, volume, and body weight from the app or its home-screen widgets. LiftLog uses native Android views and SQLite and requires no account or internet permission.
 
-- Android 8.0 (API 26) or later
-- No account, no network permission, no ads; data stays on the device
-- Kotlin with plain Android views and SQLite; no runtime libraries to add
+[Downloads and release history](https://github.com/Raaandam/LiftLog/releases)
 
-[Download LiftLog for Android](https://github.com/Raaandam/LiftLog/releases/latest/download/LiftLog.apk) or [open the release page](https://github.com/Raaandam/LiftLog/releases/latest) for the Android Studio project.
+## What's new in 1.2.4
 
-## Contents
+| Feature | What you can do |
+|---|---|
+| Routine drafts | Resume an unfinished routine or edit after closing the app. Tap the **not saved yet** card to pick up where you left off, or use **Save** or **Discard** on the card. |
+| Routine editing | Tap a saved routine card to edit it. **Discard** becomes available after a change. **Delete routine** is at the bottom of the editor and removes the routine from cycles while keeping logged workouts. |
+| Sharing and import | Share one routine, several routines, or a full cycle through Android's share sheet. Recipients get a preview and a themed warning before importing identical copies of saved routines. |
+| Body-weight exercises | Check **include Body weight** in a routine. When you tick a set, LiftLog adds your latest body-weight reading to the additional weight you entered. |
+| Units per exercise | Tap **kg** or **lb** while logging in the app or widget. LiftLog converts the weight and remembers the input unit for that exercise. |
+| History deletion | Delete an exercise's sets or an entire workout. The change is reflected in progress graphs and widgets. |
 
-- [Quick start](#quick-start)
-- [Exercises](#exercises)
-- [Routines](#routines)
-- [Cycles](#cycles)
-- [Logging a workout](#logging-a-workout)
-- [Punctuality](#punctuality)
-- [Progress graphs](#progress-graphs)
-- [Home screen widgets](#home-screen-widgets)
-- [History and settings](#history-and-settings)
-- [Your data](#your-data)
-- [Build and run](#build-and-run)
-- [Test data](#test-data)
-- [Project layout](#project-layout)
-- [Credits](#credits)
+## Getting started
 
-## Quick start
+1. Go to **Train → Routines → + New**. Name the routine, add exercises, and set the target reps for each set.
+2. Go to **Train → Cycles → + New** to arrange routines and rest days. Choose the date that falls on day 1.
+3. Tap **Start** on a routine, enter your weights and reps, and tick each completed set. Tap **Finish workout** to save it.
+4. Open **Progress** to see your graphs and how your training followed the cycle. Add home-screen widgets from **Settings**.
 
-1. **Train → Routines → + New**: name a workout, add its exercises, set the sets and reps, and save.
-2. **Train → Cycles → + New**: lay your routines and rest days out over as many days as you like, and pick the date of day 1.
-3. On the Train screen, tap **Start** on today's routine. Enter weights and reps, tick each set, then **Finish workout**.
-4. Open **Progress** to see your circles and graphs, and add widgets from **Settings**.
+The **Library** contains more than 700 exercises. Search by exercise name, muscle, or equipment, filter by muscle, or add your own with **+ Custom exercise**. The same picker appears in routines and live workouts.
 
-The bottom bar switches between **Train**, **Progress**, **History** and **Library**.
+## Routines and cycles
 
-## Exercises
+A routine is an ordered list of exercises with targets for each set. New exercises start with three sets of ten reps by default. Change the defaults in **Settings** or set individual rep targets in the routine editor. Use **↑** to move an exercise up and **✕** to remove it.
 
-The library holds more than 700 exercises with their main muscle and equipment. Search by name, muscle or equipment, or filter with the muscle chips. The same list appears when you add an exercise to a routine or a running workout. Use **+ Custom exercise** to add your own.
+Drafts survive closing and reopening the app. Edits to a saved routine stay in its draft until you save them. To remove a saved routine, open its editor and choose **Delete routine**. This also removes its unsaved edits and clears its slots from cycle schedules.
 
-## Routines
+A cycle repeats over any number of calendar days. A day can hold multiple routines, such as Pull and Core. A day with no routines is a rest day. The cycle advances at midnight. Use **Use** to make a different cycle active. **In active cycle** marks its routines on **Train**. Schedule edits apply from today, and past days keep the plan recorded for them.
 
-A routine is one workout: an ordered list of exercises, each with its sets and the target reps of every set. Sets within an exercise may have different reps (for example 8, 8, 8, 6). Reorder exercises with ↑ and remove them with ✕.
+On rest days, **Train** and the logging widget can offer missed routines from the previous 14 days. Start a make-up from that list to count it toward the original day.
 
-New exercises are prefilled with 3 sets of 10 reps. Change that default in **Settings**; you can always override it in a routine or while logging.
+### Share or import a plan
 
-## Cycles
+1. Tap **Share** on a routine or cycle card. Use **Share multiple routines** to select more than one routine. A cycle attachment includes its day-by-day schedule and every routine it uses.
+2. On the receiving phone, open the `.liftlog.json` attachment in LiftLog. You can also save the attachment and open it through **Train → Import shared plan**. The preview shows the exercises, rep targets, and any cycle schedule before anything is added.
+3. Add the routines to your library or to a cycle. An imported cycle includes its routines and lets you choose the date of day 1. If you already have an active cycle, it stays active until you switch.
 
-A cycle is a repeating plan of any length; it does not have to be a week.
+LiftLog checks incoming routines against saved routines by name, exercise order, sets, reps, and body-weight settings. The warning names the matching routines. **Cancel** returns to the preview. **Add anyway** imports copies.
 
-- Each day holds one or more routines, or none for a rest day. For example: Push, then Pull + Core, then Legs, then rest.
-- The cycle follows the calendar. You choose the date day 1 falls on, and it moves to the next day at midnight, whether or not you trained.
-- Only one cycle is active at a time. Use **Use** to switch.
-- Editing or switching a cycle applies from today. Past days keep what was planned then.
-- Deleting a cycle keeps your routines and workout history.
+LiftLog creates and reads attachments on the device. The sharing app delivers the file to the recipient. Shared plans include the training setup, and your workout history and body-weight readings stay in your journal.
 
-### Making up a missed workout
+## Logging workouts
 
-On a rest day, the Train screen and the logging widget offer routines you missed in the previous 14 days. Starting one from there counts it toward the day you missed.
+Start a workout from a cycle, a saved routine, or **Start empty workout**. A routine supplies the sets and target reps. An exercise added from scratch uses the last logged sets and reps, or your defaults on the first use. LiftLog recalls the last logged weights in both cases.
 
-## Logging a workout
+- Tap **−** or **+** to adjust a value, or type it in the app. The weight step for each unit is configurable in **Settings**. A new weight carries down to unticked sets that previously had the same weight.
+- Tap the weight unit above an exercise in the app or next to its weight in the workout widget to switch between **kg** and **lb**. History and graph weights use the unit selected in **Settings**.
+- For a routine exercise with **include Body weight** checked, enter any additional load. Use zero for an unweighted set. LiftLog captures the latest body-weight reading when you tick the set. With an empty body-weight log, the set uses the entered weight.
+- Tick a set to lock it. Long press a ticked set in the app to edit it again. Use **Sets** to add or remove sets during the workout.
+- **Finish workout** saves the ticked sets. **Discard workout** clears the current session.
 
-Start one of today's routines, any saved routine, or **Start empty workout**.
+## Progress and history
 
-- Every set has its own weight, reps and tick. Use − and +, or type the value. The amount − and + change a weight by is set in **Settings**.
-- A new weight carries down to the unticked sets below that had the same weight.
-- Ticking a set locks it. Long press a locked set to edit it again.
-- Add or remove sets with the **Sets** control.
-- Add exercises, or remove one with ✕. This changes the current workout only, never the routine.
-- **Finish workout** saves the ticked sets and drops the rest. **Discard workout** saves nothing.
-
-Prefilled values:
-
-| Started from | Sets and reps | Weight |
-|---|---|---|
-| A routine | From the routine | From the last time you did the exercise |
-| An empty workout | From the last time, otherwise the defaults | From the last time |
-
-## Punctuality
-
-The Progress screen and the punctuality widget show one circle for each day of the **current** pass through the cycle, from its day 1 to its last day. Tap a circle in the app for details.
+**Progress** shows punctuality for the current pass through the active cycle. Tap a day to see what was planned and completed.
 
 | Circle | Meaning |
 |---|---|
-| Green, filled | Every routine for the day was completed |
-| Yellow, bottom half | Completed with a planned exercise dropped, or a rest day used to make up a workout |
-| Yellow, filled clockwise | Some of the day's routines were completed; the filled share matches |
-| Red, empty | Missed |
-| Red with a U-turn | Missed, then made up on a rest day |
-| Grey, filled | Rest day |
+| Filled green | All planned routines completed |
+| Bottom half yellow | A planned exercise was skipped, or a rest day was used for a make-up |
+| Yellow, filled clockwise | Some routines completed, with the filled share showing how many |
+| Empty red | Missed |
+| Red with a U-turn | Missed and later made up |
+| Filled grey | Rest day |
 | Outline in the theme colour | Today, still to do |
-| Faint | Still to come |
+| Faint | Future day |
 
-How a day is judged:
+Progress graphs cover body weight, cycle and routine volume, exercise volume, max weight, and estimated one-rep max. Exercises logged exclusively at zero weight also offer a reps graph. Volume adds up weight multiplied by reps for every included set. The estimated one-rep max is the highest estimate from any individual set. The rep percentages are in [Metrics.kt](app/src/main/java/com/liftlog/app/Metrics.kt).
 
-- A workout counts when it is one of that day's planned routines, started on that day or started as a make-up for it.
-- Adding exercises does not change the circle. A planned exercise with no logged set counts as dropped.
-- Empty workouts, and routines that were not planned for the day, do not count.
+Choose a range from three months, six months, one year, all time, or custom dates. You can join the points, show a best-fit curve, and touch or drag to read individual values. Body-weight entries can be dated today or earlier. Long press a reading in the entries list to delete it.
 
-## Progress graphs
+Open a workout in **History** to see its sets or repeat it. Use **Delete exercise** to remove that exercise's sets from the workout, or **Delete workout** to remove the entire session. Deleting the last exercise also removes the workout after confirmation. The affected graphs and widgets refresh after a deletion.
 
-Each graph plots a value against the date.
+## Home-screen widgets
 
-| Graph | One point per | Value |
-|---|---|---|
-| Body weight | Measurement | Body weight on the date it was taken |
-| Cycle volume | Pass through a cycle, dated from its day 1 | Total volume of the routine workouts in that pass |
-| Routine volume | Workout of that routine | Weight × reps over every set |
-| Exercise volume | Workout | Weight × reps of that exercise |
-| Max weight | Workout | Heaviest set |
-| Estimated 1RM | Workout | Highest estimate from any set |
-| Reps | Workout | Total reps, offered for exercises logged only at zero weight |
-
-Exercise graphs are listed for every exercise saved in a routine, and include sets logged in empty workouts.
-
-**Options:** 3 months, 6 months, 1 year, all time, or custom dates from a calendar. Two tick boxes add segments joining the points and a best fit curve (a straight line for two or three dates, a quadratic from four). The data is dimmed while the curve is shown. Touch or drag across a graph to read a point.
-
-**Estimated 1RM:** each set's weight is divided by the share of a one-rep max that its rep count represents (100% for 1 rep, 89% for 5, 75% for 10, and 50% from 30 reps). The full table is in [`Metrics.kt`](app/src/main/java/com/liftlog/app/Metrics.kt). Sets without weight give no estimate. The result is an estimate, not a tested maximum.
-
-Body weight can be logged with today's date or an earlier one. Long press an entry in the list to delete it.
-
-## Home screen widgets
-
-Add widgets from **Settings**, or touch and hold the home screen and choose **Widgets**.
+Add widgets from **Settings** or the Android home-screen widget picker. All four can be resized and follow your LiftLog colour theme.
 
 | Widget | What it does |
 |---|---|
-| **Log workout** | Starts today's routines, or a make-up on rest days. Shows one exercise at a time with ‹ › to move between them. Adjusts weight and reps, logs and undoes sets, lists the sets logged for the exercise on show, removes exercises and finishes. Remove and Finish need a second tap. **+ Add** opens the exercise list in the app. |
-| **Punctuality** | The circles for the current pass through the cycle. |
-| **Graph** | A stack of graphs, each with its own duration and tick boxes. The arrows move between them. **Edit** changes, adds, reorders and removes graphs. Tap a graph to open it in the app. |
-| **Body weight** | Starts from your last reading. Adjust by 1 or 0.1, log it, and undo if needed. Tap the number to type it in the app. |
+| **Log workout** | Start a scheduled workout or make-up, move between exercises, switch weight units, log or undo sets, and finish a workout. **+ Add** opens the app's exercise picker. Remove and Finish require a second tap. |
+| **Punctuality** | See the current pass through the training cycle. |
+| **Graph** | Use the arrow buttons to move through a stack. Each graph has its own date range and display options. Tap **Edit** to change the stack, or use **Add this graph to a widget** from an in-app graph. |
+| **Body weight** | Adjust from the latest reading in steps of 1 or 0.1, log it, or undo the last widget entry. Tap the value to type it in the app. |
 
-On a graph screen in the app, **Add this graph to a widget** adds it to an existing graph widget or creates a new one. All widgets can be resized and follow the app's colour theme.
+## Local data and updates
 
-## History and settings
+Workouts, routines, cycles, drafts, and body weights live in a private SQLite database. LiftLog migrates older databases automatically during an in-place update. The update APK must use the same application ID and signing key as the installed build.
 
-**History** lists finished workouts with their set count and volume. Open one to see every set, or to repeat it.
+**Uninstalling LiftLog or clearing its storage deletes its local journal.** An older app version may be unable to open a database after an upgrade.
 
-**Settings** offers:
+## Build and test
 
-- 13 two-colour themes, dark and light
-- kg or lb; saved weights are converted when you switch
-- the weight step for each unit (2.5 kg and 5 lb by default)
-- the prefilled number of sets and reps
-- buttons to add widgets
+- Android SDK 35 and a JDK from 17 through 27
+- The included Gradle 9.9.3 wrapper, with Android Gradle Plugin 9.5.3 and Kotlin 2.4.21 pinned in the project
 
-## Your data
-
-Everything is stored in a private SQLite database on the device. Android backup is turned off, so **uninstalling the app or clearing its storage deletes your history**. Installing a newer build over an older one keeps it, and databases from earlier versions are upgraded automatically. An upgraded database may not open in an older build.
-
-## Build and run
-
-Requirements:
-
-- JDK 17 through 27 (the app targets Java 17 bytecode)
-- Android SDK 35
-- The included wrapper downloads Gradle 9.9.3; the build uses Android Gradle plugin 9.5.3 and Kotlin 2.4.21
-
-In Android Studio, open the folder containing `settings.gradle.kts`, sync Gradle and run the `app` module.
-
-From a terminal, with `JAVA_HOME` set and the SDK path in `ANDROID_HOME` or `local.properties`:
+Open the project folder in Android Studio, sync Gradle, and run the `app` module. From a terminal, set `JAVA_HOME` and provide your SDK path through `ANDROID_HOME` or `local.properties`.
 
 ```powershell
 # Windows
 .\gradlew.bat assembleDebug testDebugUnitTest
-adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
 ```sh
 # macOS or Linux
 sh gradlew assembleDebug testDebugUnitTest
-adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The tests run on the computer with Robolectric, so they need no device.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. On a connected device, install it with `adb install -r app/build/outputs/apk/debug/app-debug.apk`. The Robolectric tests run on your computer.
 
-`lintDebug` currently fails on one known error, `UnspecifiedRegisterReceiverFlag` in `MainActivity.kt`, reported for the receiver registration used below Android 13.
+`lintDebug` reports the existing `UnspecifiedRegisterReceiverFlag` error for the pre-Android 13 receiver registration in [MainActivity.kt](app/src/main/java/com/liftlog/app/MainActivity.kt).
 
-## Test data
+### Sample data
 
-**An APK you build does not come with test data.** A fresh install starts with the exercise library only: no routines, cycles, workouts or body weights. The generator is test code, which is not packaged into the APK, and data reaches a device only when you run the script below.
-
-A PowerShell script fills a device with about a month of made-up history ending today, for trying every feature:
+A fresh install includes the exercise library. For a month of sample workouts, cycle activity, and body-weight readings, use the PowerShell fixture loader with a debug build.
 
 ```powershell
-testdata\load.ps1 -Install        # build, install, and load a training day
-testdata\load.ps1 -Today rest     # a rest day with workouts to make up
+.\testdata\load.ps1 -Install
+.\testdata\load.ps1 -Today rest
 ```
 
-**It erases the app's workouts, routines, cycles and body weights on that device.** It needs a debug build. See [`testdata/README.md`](testdata/README.md) for what the data contains.
+**The loader replaces the target app's journal.** Use it on a test installation. See the [sample data guide](testdata/README.md) for fixture contents and device options.
 
 ## Project layout
 
-App source is in `app/src/main/java/com/liftlog/app`.
-
-| File | Contents |
+| Source | Responsibility |
 |---|---|
-| `Journal.kt` | Database, upgrades, routines, cycles, calendar states, logging and graph data |
-| `MainActivity.kt` | Navigation and screen state |
-| `PlanScreens.kt` | Train screen, routine and cycle editors |
-| `WorkoutScreen.kt` | Live logging |
-| `ProgressScreens.kt` | Punctuality, graph and body weight screens |
-| `RecordScreens.kt` | History and settings |
-| `ExerciseList.kt` | Library and exercise picker |
-| `Attendance.kt`, `Chart.kt` | Drawing of circles and graphs |
-| `Metrics.kt` | One-rep max, best fit and graph settings |
-| `Theme.kt`, `Ui.kt` | Colours and shared controls |
-| `widget/` | The four widgets and the graph widget's setup screen |
-
-Tests are in `app/src/test`: `WorkoutTest.kt` covers behaviour, and `TestDataGenerator.kt` builds the test data.
+| [Journal.kt](app/src/main/java/com/liftlog/app/Journal.kt) | SQLite migrations, routines, drafts, calendar snapshots, workouts, and graph queries |
+| [MainActivity.kt](app/src/main/java/com/liftlog/app/MainActivity.kt) | Navigation, screen state, and incoming share intents |
+| [PlanScreens.kt](app/src/main/java/com/liftlog/app/PlanScreens.kt) and [WorkoutScreen.kt](app/src/main/java/com/liftlog/app/WorkoutScreen.kt) | Routine and cycle editing, and live logging |
+| [SharedPlan.kt](app/src/main/java/com/liftlog/app/SharedPlan.kt), [ShareScreens.kt](app/src/main/java/com/liftlog/app/ShareScreens.kt), and [PlanFileProvider.kt](app/src/main/java/com/liftlog/app/PlanFileProvider.kt) | Share format, import preview, duplicate warnings, and attachment access |
+| [ProgressScreens.kt](app/src/main/java/com/liftlog/app/ProgressScreens.kt) and [RecordScreens.kt](app/src/main/java/com/liftlog/app/RecordScreens.kt) | Progress, body weight, history, and settings |
+| [widget](app/src/main/java/com/liftlog/app/widget) | The four home-screen widgets |
+| [app/src/test](app/src/test) | Behaviour tests and sample data generation |
 
 ## Credits
 
-The exercise catalog comes from [free-exercise-db](https://github.com/yuhonas/free-exercise-db), released into the public domain. Its source revision and license are in [`app/src/main/assets`](app/src/main/assets).
+The exercise catalog comes from [free-exercise-db](https://github.com/yuhonas/free-exercise-db). The source revision and public-domain license are in [the exercise assets](app/src/main/assets).
