@@ -2,6 +2,12 @@
 
 LiftLog is an offline workout journal for Android 8.0 and later. Build routines, organize them into repeating training cycles, and track sets, volume, and body weight from the app or its home-screen widgets. LiftLog uses native Android views and SQLite and requires no account or internet permission.
 
+https://github.com/user-attachments/assets/70650a26-1457-4436-afa4-76db10eb204c
+
+
+
+
+
 [Downloads and release history](https://github.com/Raaandam/LiftLog/releases)
 
 ## What's new in 1.2.4
